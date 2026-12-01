@@ -11,6 +11,14 @@ from customExceptionsHandler import Handler
 from itertools import permutations
 from dotenv import load_dotenv
 
+headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.5',
+    'Accept-Encoding': 'gzip, deflate',
+    'Connection': 'keep-alive',
+}
+
 def init() -> None:
     try:
         LOCALAPPDATA = os.environ["LOCALAPPDATA"]
@@ -82,6 +90,7 @@ def sortPathBySystem() -> None:
     json.dump(paths_per_system, open(os.path.join(fullpath,'temp','min_paths.json'), 'w') ,indent=4)
                     
 def fetchEDSM(systems:list[str]) -> dict:
+    session = requests.Session()
     start = time.time()
     existing_dict = json.load(open(os.path.join(fullpath,'persistent','all_sys.json'), 'r'))
     existing_sys = []
@@ -93,7 +102,10 @@ def fetchEDSM(systems:list[str]) -> dict:
     for el in systems:
         clear = el.removesuffix('\n')
         if clear not in existing_sys:
-            thisSys = requests.get('https://www.edsm.net/api-v1/system', params={"systemName":clear, "showCoordinates":1}).json()
+            thisSys = session.get('https://www.edsm.net/api-v1/system', params={"systemName":clear, "showCoordinates":1}, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101 Firefox/160.0'})
+            while thisSys.status_code != 200:
+                thisSys = session.get('https://www.edsm.net/api-v1/system', params={"systemName":clear, "showCoordinates":1}, headers=headers)
+            thisSys = thisSys.json()
             if(type(thisSys) is list):
                 print(f"\033[31mError when trying to fetch system \"{clear}\" from EDSM API, check spelling in systems.txt\033[0m")
                 errors.append(clear)
@@ -323,8 +335,19 @@ def exportTXT(paths:list) -> bool:
 
 
 def calcLastLeg(paths:list) -> list:
-    departure = requests.get('https://www.edsm.net/api-v1/system', params={"systemName":paths[-1][2], "showCoordinates":1}).json()
-    arrival = requests.get('https://www.edsm.net/api-v1/system', params={"systemName":paths[0][1], "showCoordinates":1}).json()
+    session = requests.Session()
+    departure = session.get('https://www.edsm.net/api-v1/system', params={"systemName":paths[-1][2], "showCoordinates":1}, headers=headers)
+    arrival = session.get('https://www.edsm.net/api-v1/system', params={"systemName":paths[0][1], "showCoordinates":1}, headers=headers)
+    while departure.status_code != 200 or arrival.status_code != 200:
+        if departure.status_code != 200:
+            time.sleep(1)
+            departure = session.get('https://www.edsm.net/api-v1/system', params={"systemName":paths[-1][2], "showCoordinates":1}, headers=headers)
+        if arrival.status_code != 200:
+            time.sleep(1)
+            arrival = session.get('https://www.edsm.net/api-v1/system', params={"systemName":paths[0][1], "showCoordinates":1}, headers=headers)
+
+    departure = departure.json()
+    arrival = arrival.json()
     distance = math.sqrt(math.pow(departure["coords"]["x"]-arrival["coords"]["x"],2) + 
                          math.pow(departure["coords"]["y"]-arrival["coords"]["y"],2) + 
                          math.pow(departure["coords"]["z"]-arrival["coords"]["z"], 2))
